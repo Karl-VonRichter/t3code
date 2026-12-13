@@ -116,13 +116,18 @@ const noSpawn = ChildProcessSpawner.make(() =>
 );
 
 function stdoutSpawner(
-  onSpawn: (command: string, args: ReadonlyArray<string>) => string,
+  onSpawn: (command: string, args: ReadonlyArray<string>, env: NodeJS.ProcessEnv) => string,
   exitCodeOf: (args: ReadonlyArray<string>) => number = () => 0,
 ) {
   return ChildProcessSpawner.make((command) => {
-    const { command: executable, args } = command as unknown as {
+    const {
+      command: executable,
+      args,
+      options,
+    } = command as unknown as {
       readonly command: string;
       readonly args: ReadonlyArray<string>;
+      readonly options: { readonly env?: NodeJS.ProcessEnv };
     };
     return Effect.succeed(
       ChildProcessSpawner.makeHandle({
@@ -136,7 +141,7 @@ function stdoutSpawner(
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
         stdin: Sink.drain,
-        stdout: Stream.encodeText(Stream.make(onSpawn(executable, args))),
+        stdout: Stream.encodeText(Stream.make(onSpawn(executable, args, options.env ?? {}))),
         stderr: Stream.empty,
         all: Stream.empty,
         getInputFd: () => Sink.drain,
@@ -984,6 +989,7 @@ it.layer(
         NodeFS.symlinkSync(packagePath, maintenancePath);
         const runtimePath = NodePath.join(tempDir, "default", ".bun", "bin", "package-tool");
         writeExecutable(runtimePath);
+        writeExecutable(NodePath.join(NodePath.dirname(runtimePath), "bun"));
         const env = {
           PATH: NodePath.dirname(runtimePath),
           BUN_INSTALL_GLOBAL_DIR: NodePath.join(tempDir, "default", ".bun", "install", "global"),
@@ -998,7 +1004,14 @@ it.layer(
           }).pipe(
             Effect.provideService(HostProcess.Platform, "darwin"),
             Effect.provideService(HostProcess.Environment, env),
-            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn),
+            Effect.provideService(
+              ChildProcessSpawner.ChildProcessSpawner,
+              stdoutSpawner((_command, _args, spawnEnv) =>
+                bunOutdatedTable(
+                  `| @example/package-tool | 1.0.0 | 1.0.0 | ${spawnEnv.BUN_INSTALL_GLOBAL_DIR === globalDir ? "2.0.0" : "3.0.0"} |`,
+                ).join("\n"),
+              ),
+            ),
           );
 
         const capabilities = yield* resolve();
@@ -1016,6 +1029,7 @@ it.layer(
           args: ["i", "-g", "@example/package-tool@2.0.0"],
           env: capabilities.update?.env,
         });
+        expect(yield* capabilities.lookupLatestVersion!).toBe("2.0.0");
 
         for (const target of [
           NodePath.join(globalDir, "node_modules", "@example", "other-package", "bin", "tool"),
@@ -1594,6 +1608,14 @@ it("pins only owned package-manager installs and preserves their execution conte
     ],
   });
   expect(pinned?.command).toContain("@openai/codex@2.0.0");
+  for (const lockKey of ["bun-global", "bun-global:/opt/bun"]) {
+    expect(
+      makeTargetedProviderUpdateAction(
+        { ...capabilities, update: { ...capabilities.update!, lockKey } },
+        "2.0.0",
+      ),
+    ).toMatchObject({ lockKey, env: capabilities.update?.env });
+  }
   for (const lockKey of ["codex-native", "homebrew", "manual"]) {
     expect(
       makeTargetedProviderUpdateAction(

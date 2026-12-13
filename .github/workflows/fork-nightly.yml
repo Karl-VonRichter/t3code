@@ -112,6 +112,8 @@ jobs:
           packages/contracts/src/settings.test.ts
           scripts/build-desktop-artifact.test.ts
           scripts/merge-update-manifests.test.ts
+          apps/server/src/provider/CodexProvider.test.ts
+          apps/server/src/provider/Drivers/ClaudeMaintenance.test.ts
       - name: Check fork release stamping
         run: node --test .github/scripts/configure-fork-release.test.cjs
       - name: Align release versions and public configuration
@@ -124,7 +126,14 @@ jobs:
       - name: Build JS bundle
         env:
           T3CODE_TELEMETRY_CHANNEL: dev
-        run: vp run build:desktop
+        run: vp run build:desktop:bundle
+      - name: Stage web asset manifest
+        shell: bash
+        run: |
+          manifest=apps/server/dist/client/.vite/manifest.json
+          if [[ -f "$manifest" ]]; then
+            cp "$manifest" apps/server/dist/client/vite-manifest.release.json
+          fi
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: js-bundle

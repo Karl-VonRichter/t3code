@@ -35,7 +35,7 @@ app. The workflow does not disable signature verification to enable updates.
 To enable signed Mac nightlies, configure the fork's `CSC_LINK`,
 `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`
 secrets, plus its `APPLE_TEAM_ID` variable, using
-the existing [release signing procedure](release.md). Configure secrets through
+the existing [release signing procedure](03_release.md). Configure secrets through
 GitHub's private settings, never in source or chat. Publish a new nightly and
 install that signed app once before following subsequent signed updates.
 

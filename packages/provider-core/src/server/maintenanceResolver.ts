@@ -181,7 +181,7 @@ export function makeTargetedProviderUpdateAction(
   const packageName = capabilities.packageName;
   if (!update || !packageName) return null;
   if (
-    !/^(?:npm-global:|bun-global:|pnpm-global$|vite-plus-global$|yarn-global$|volta$)/.test(
+    !/^(?:npm-global:|bun-global(?::|$)|pnpm-global$|vite-plus-global$|yarn-global$|volta$)/.test(
       update.lockKey,
     )
   )
@@ -1510,6 +1510,7 @@ export const resolveProviderMaintenanceCapabilitiesEffect = Effect.fn(
       platform: yield* HostProcess.Platform,
     });
     if (!maintenanceBinaryPath) return capabilities;
+    const services = yield* Effect.context<ProviderMaintenanceResolverServices>();
     if (capabilities.update?.lockKey === "bun-global") {
       const path = yield* Path.Path;
       const binDir = path.dirname(resolvedCommandPath);
@@ -1519,6 +1520,7 @@ export const resolveProviderMaintenanceCapabilitiesEffect = Effect.fn(
       // An explicit maintenance path must belong to the package being updated.
       if (
         !globalDir ||
+        !capabilities.packageName ||
         !path
           .relative(globalDir, realCommandPath)
           .replaceAll("\\", "/")
@@ -1530,21 +1532,25 @@ export const resolveProviderMaintenanceCapabilitiesEffect = Effect.fn(
           installPath: realCommandPath,
         });
       } else {
+        const maintenanceEnv = {
+          ...capabilities.update.env,
+          BUN_INSTALL_GLOBAL_DIR: globalDir,
+          BUN_INSTALL_BIN: binDir,
+        };
         capabilities = {
           ...capabilities,
+          lookupLatestVersion: resolveBunGlobalLatestVersion(
+            capabilities.packageName,
+            maintenanceEnv,
+          ).pipe(Effect.provideContext(services)),
           update: {
             ...capabilities.update,
             lockKey: `bun-global:${normalizeCommandPath(globalDir)}`,
-            env: {
-              ...capabilities.update.env,
-              BUN_INSTALL_GLOBAL_DIR: globalDir,
-              BUN_INSTALL_BIN: binDir,
-            },
+            env: maintenanceEnv,
           },
         };
       }
     }
-    const services = yield* Effect.context<ProviderMaintenanceResolverServices>();
     return {
       ...capabilities,
       lookupMaintenanceVersion: runProbe(resolvedCommandPath, ["--version"], env).pipe(
